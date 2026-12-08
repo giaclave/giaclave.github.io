@@ -21,7 +21,7 @@
 html{scroll-behavior:smooth}
 body{background:var(--bg);color:var(--fg);font:16px/1.65 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
-canvas#tracks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.55}
+canvas#tracks{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:.5}
 .wrap{position:relative;z-index:1;max-width:880px;margin:0 auto;padding:0 20px}
 nav{display:flex;justify-content:space-between;align-items:center;padding:28px 0}
 nav .mark{font:500 14px 'JetBrains Mono',monospace;letter-spacing:.04em;color:var(--muted)}
@@ -187,28 +187,55 @@ footer{padding:48px 0 64px;border-top:1px solid var(--line);color:var(--muted);f
 // reveal on scroll
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.08});
 document.querySelectorAll('.fade').forEach(el=>io.observe(el));
-// background: particle tracks curling in a magnetic field (bubble-chamber style)
+// background: linac injecting into a large FCC-style synchrotron ring
 (function(){
-  const c=document.getElementById('tracks'),x=c.getContext('2d');let W,H,tracks=[];
-  const dpr=Math.min(window.devicePixelRatio||1,2);
-  function size(){W=c.width=innerWidth*dpr;H=c.height=innerHeight*dpr;}
-  size();addEventListener('resize',size);
-  function spawn(){
-    const s=getComputedStyle(document.documentElement);
-    const col=Math.random()<.7?s.getPropertyValue('--accent'):s.getPropertyValue('--accent2');
-    return {x:Math.random()*W,y:Math.random()*H,a:Math.random()*Math.PI*2,v:(1.2+Math.random()*2)*dpr,
-      k:(Math.random()<.5?-1:1)*(0.004+Math.random()*0.03),d:0.996+Math.random()*0.003,life:200+Math.random()*300,col:col.trim()};
+  const c=document.getElementById('tracks'),x=c.getContext('2d');
+  const dpr=Math.min(window.devicePixelRatio||1,2);let W,H,R,cx,cy,ly,lx0,lx1;
+  function size(){
+    W=c.width=innerWidth*dpr;H=c.height=innerHeight*dpr;
+    R=Math.min(W,H)*0.36; cx=W*0.66; cy=H*0.46;
+    ly=cy+R; lx1=cx; lx0=Math.max(W*0.04,cx-R*2.4);
   }
-  for(let i=0;i<14;i++)tracks.push(spawn());
+  size();addEventListener('resize',size);
+  const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const bunches=[];let t=0;
   function step(){
-    x.fillStyle=getComputedStyle(document.body).backgroundColor.replace('rgb(','rgba(').replace(')',',0.035)');
-    x.fillRect(0,0,W,H);
-    x.lineWidth=1*dpr;
-    tracks.forEach((t,i)=>{
-      const nx=t.x+Math.cos(t.a)*t.v, ny=t.y+Math.sin(t.a)*t.v;
-      x.strokeStyle=t.col;x.globalAlpha=.5;x.beginPath();x.moveTo(t.x,t.y);x.lineTo(nx,ny);x.stroke();x.globalAlpha=1;
-      t.x=nx;t.y=ny;t.a+=t.k;t.k/=t.d;t.v*=t.d;t.life--;
-      if(t.life<0||t.x<-50||t.x>W+50||t.y<-50||t.y>H+50)tracks[i]=spawn();
+    const a1=css('--accent'),a2=css('--accent2'),line=css('--line'),mut=css('--muted');
+    x.clearRect(0,0,W,H);
+    // ring (beam pipe) + magnet cells
+    x.lineWidth=2*dpr;x.strokeStyle=line;x.beginPath();x.arc(cx,cy,R,0,Math.PI*2);x.stroke();
+    x.strokeStyle=mut;x.globalAlpha=.35;x.lineWidth=4*dpr;
+    for(let i=0;i<64;i++){const a=i/64*Math.PI*2;x.beginPath();x.arc(cx,cy,R,a,a+0.035);x.stroke();}
+    x.globalAlpha=1;
+    // linac: beam pipe + RF cavities
+    x.lineWidth=2*dpr;x.strokeStyle=line;x.beginPath();x.moveTo(lx0,ly);x.lineTo(lx1,ly);x.stroke();
+    x.strokeStyle=mut;x.globalAlpha=.45;x.lineWidth=1*dpr;
+    const n=Math.floor((lx1-lx0)/(22*dpr))-2;
+    for(let i=1;i<n;i++){const px=lx0+i*22*dpr;x.beginPath();x.ellipse(px,ly,6*dpr,9*dpr,0,0,Math.PI*2);x.stroke();}
+    x.globalAlpha=1;
+    // labels
+    x.fillStyle=mut;x.globalAlpha=.6;x.font=`${11*dpr}px "JetBrains Mono",monospace`;
+    x.fillText('LINAC',lx0,ly+24*dpr);x.fillText('SYNCHROTRON',cx-R*0.18,cy-R-14*dpr);x.globalAlpha=1;
+    // inject a bunch every ~1.2 s, max 6 circulating
+    if(t%70===0){bunches.push({s:0,v:1.2*dpr,ring:false,a:Math.PI/2,laps:0});if(bunches.length>6)bunches.shift();}
+    t++;
+    bunches.forEach(b=>{
+      let px,py,col;
+      if(!b.ring){
+        b.v=Math.min(b.v*1.012,7*dpr); b.s+=b.v; px=lx0+b.s; py=ly; col=a2;
+        if(px>=lx1){b.ring=true;}
+      }
+      if(b.ring){
+        b.a-=0.018; px=cx+R*Math.cos(b.a); py=cy+R*Math.sin(b.a); col=a1;
+        // trail
+        x.strokeStyle=col;x.lineWidth=3*dpr;x.globalAlpha=.35;
+        x.beginPath();x.arc(cx,cy,R,b.a,b.a+0.35);x.stroke();x.globalAlpha=1;
+      } else {
+        x.strokeStyle=col;x.lineWidth=3*dpr;x.globalAlpha=.35;
+        x.beginPath();x.moveTo(Math.max(lx0,px-60*dpr),ly);x.lineTo(px,ly);x.stroke();x.globalAlpha=1;
+      }
+      x.fillStyle=col;x.shadowColor=col;x.shadowBlur=14*dpr;
+      x.beginPath();x.arc(px,py,3.2*dpr,0,Math.PI*2);x.fill();x.shadowBlur=0;
     });
     requestAnimationFrame(step);
   }
